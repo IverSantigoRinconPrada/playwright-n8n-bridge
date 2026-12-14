@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.iversantigorinconprada/playwright-n8n-bridge",
+  "name": "io.github.IverSantigoRinconPrada/playwright-n8n-bridge",
   "title": "Playwright n8n Bridge",
   "description": "Playwright/Python browser worker behind an idempotent SQLite webhook bridge for n8n.",
   "version": "0.1.0",
