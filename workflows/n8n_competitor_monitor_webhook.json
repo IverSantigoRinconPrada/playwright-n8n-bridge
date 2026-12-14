@@ -1,0 +1,110 @@
+{
+  "name": "Competitor Monitor (Webhook Bridge)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "hours", "hoursInterval": 6 }
+          ]
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/webhooks/n8n",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ job_id: 'competitor-monitor-' + $now.toISO(), name: 'competitor-monitor', url: 'https://example.com/products', extract: 'all' }) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "HTTP Request (playwright-n8n-bridge)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "33333333-3333-4333-8333-333333333333",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "succeeded",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "33333333-3333-4333-8333-333333333334",
+      "name": "IF Succeeded",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "toFile",
+        "fileFormat": "xlsx",
+        "sourceData": "={{ JSON.stringify($json.result.extracted) }}"
+      },
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Export to Excel",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "channel": "#ops-alerts",
+        "text": "Competitor monitor succeeded: job {{ $json.job_id }} finished with status {{ $json.status }}."
+      },
+      "id": "55555555-5555-4555-8555-555555555555",
+      "name": "Slack Success Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1120, 220]
+    },
+    {
+      "parameters": {
+        "channel": "#ops-alerts",
+        "text": "Competitor monitor FAILED: job {{ $json.job_id }} error: {{ $json.error }}"
+      },
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Slack Failure Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [900, 400]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[{ "node": "HTTP Request (playwright-n8n-bridge)", "type": "main", "index": 0 }]]
+    },
+    "HTTP Request (playwright-n8n-bridge)": {
+      "main": [[{ "node": "IF Succeeded", "type": "main", "index": 0 }]]
+    },
+    "IF Succeeded": {
+      "main": [
+        [{ "node": "Export to Excel", "type": "main", "index": 0 }],
+        [{ "node": "Slack Failure Alert", "type": "main", "index": 0 }]
+      ]
+    },
+    "Export to Excel": {
+      "main": [[{ "node": "Slack Success Alert", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

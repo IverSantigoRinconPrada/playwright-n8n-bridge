@@ -1,0 +1,114 @@
+{
+  "name": "Scheduled Report to Excel (Webhook Bridge)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "days", "triggerAtHour": 8, "triggerAtMinute": 0 }
+          ]
+        }
+      },
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "name": "Schedule Daily 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/webhooks/n8n?report=examples/scheduled_report_2026.xlsx",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ job_id: 'scheduled-report-' + $now.toISO().slice(0, 10), name: 'scheduled-competitor-report', url: 'https://example.com/products', extract: 'tables' }) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "name": "HTTP Request (playwright-n8n-bridge)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "succeeded",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+      "name": "IF Succeeded",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "toFile",
+        "fileFormat": "xlsx",
+        "sourceData": "={{ JSON.stringify($json.result.extracted.tables) }}"
+      },
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "name": "Build Excel Report",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "email": "ops@example.com",
+        "subject": "Scheduled competitor report — {{ $now.toISO().slice(0, 10) }}",
+        "emailFormat": "text",
+        "message": "The scheduled competitor report finished successfully. Job: {{ $json.job_id }}. Report file: {{ $json.report_path }}"
+      },
+      "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "name": "Email Excel Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1120, 220]
+    },
+    {
+      "parameters": {
+        "channel": "#ops-alerts",
+        "text": "Scheduled report FAILED for job {{ $json.job_id }}: {{ $json.error }}"
+      },
+      "id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "name": "Slack Failure Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [900, 400]
+    }
+  ],
+  "connections": {
+    "Schedule Daily 08:00": {
+      "main": [[{ "node": "HTTP Request (playwright-n8n-bridge)", "type": "main", "index": 0 }]]
+    },
+    "HTTP Request (playwright-n8n-bridge)": {
+      "main": [[{ "node": "IF Succeeded", "type": "main", "index": 0 }]]
+    },
+    "IF Succeeded": {
+      "main": [
+        [{ "node": "Build Excel Report", "type": "main", "index": 0 }],
+        [{ "node": "Slack Failure Alert", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Excel Report": {
+      "main": [[{ "node": "Email Excel Report", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

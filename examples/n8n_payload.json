@@ -1,0 +1,6 @@
+{
+  "job_id": "competitor-monitor-2026-02-14-acme",
+  "name": "competitor-monitor",
+  "url": "file:///path/to/examples/sample_page.html",
+  "extract": "all"
+}
