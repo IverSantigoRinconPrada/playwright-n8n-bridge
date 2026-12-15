@@ -199,8 +199,12 @@ def _table_frames(extracted: dict) -> list[pd.DataFrame]:
     for table in extracted.get("tables", []) or []:
         if not table:
             continue
+        # Tolerate both plain-string cells and {"text": ..., "header": ...} dicts.
+        def _cell_text(cell) -> str:
+            return str(cell.get("text", "")) if isinstance(cell, dict) else str(cell)
+
         width = max(len(r) for r in table)
-        rows = [list(r) + [""] * (width - len(r)) for r in table]
+        rows = [[_cell_text(c) for c in r] + [""] * (width - len(r)) for r in table]
         header, body = rows[0], rows[1:]
         if header and all(str(c).strip() for c in header) and len(set(header)) == len(header):
             frames.append(pd.DataFrame(body, columns=header))
@@ -228,7 +232,7 @@ def _format_xlsx(path: Path) -> None:
         for idx in range(1, ws.max_column + 1):
             letter = get_column_letter(idx)
             width = 14
-            for row in ws.iter_rows(min_row=1, max_col=idx, max_row=min(ws.max_row, 100)):
+            for row in ws.iter_rows(min_row=1, min_col=idx, max_col=idx, max_row=min(ws.max_row, 100)):
                 if row[0].value is not None:
                     width = max(width, min(48, len(str(row[0].value)) + 2))
             ws.column_dimensions[letter].width = width

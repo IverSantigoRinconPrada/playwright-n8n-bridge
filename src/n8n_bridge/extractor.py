@@ -179,7 +179,14 @@ def extract_all(html: str, base_url: str = "", kinds: str = "all") -> dict:
             "links": parsed["links"],
         }
     selected = [k.strip() for k in kinds.split(",") if k.strip()]
-    return {k: parsed.get(k, []) for k in selected}
+    result = {k: parsed.get(k, []) for k in selected}
+    if "tables" in result:
+        # Same shape as kinds="all": rows of plain strings, not cell dicts.
+        result["tables"] = [
+            [[cell["text"] for cell in row] for row in table]
+            for table in parsed["tables"]
+        ]
+    return result
 
 
 def extract_tables_as_records(html: str, base_url: str = "") -> list[dict]:
