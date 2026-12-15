@@ -8,10 +8,13 @@ files directly and uses Playwright (falling back to requests) for http(s).
 
 from __future__ import annotations
 
+import contextlib
 import json
+import random
 import threading
 import time
 import uuid
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -70,9 +73,19 @@ class WorkerConfig:
     max_concurrency: int = 2
     max_retries: int = 3                 # total attempts = max_retries
     backoff_base: float = 0.5            # seconds; delay = base * 2**(attempt-1)
+    max_backoff: float = 60.0            # seconds; hard cap on any single delay
+    jitter_fraction: float = 0.2         # delay *= (1 + rng.random() * jitter_fraction)
     user_agents: list[str] = field(default_factory=lambda: list(DEFAULT_USER_AGENTS))
     evidence_dir: str | None = None
     headless: bool = True
+
+    def __post_init__(self):
+        # Bounded retries: never zero/infinite attempts, never above the cap.
+        self.max_retries = max(1, min(10, int(self.max_retries)))
+        self.max_concurrency = max(1, int(self.max_concurrency))
+        self.backoff_base = max(0.0, float(self.backoff_base))
+        self.max_backoff = max(0.0, float(self.max_backoff))
+        self.jitter_fraction = max(0.0, float(self.jitter_fraction))
 
     def user_agent_for(self, index: int) -> str:
         """Deterministic round-robin header rotation."""
@@ -106,13 +119,35 @@ def fetch_local_or_file(url: str) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def _bounded_delay(config: WorkerConfig, attempt: int, rng: random.Random) -> float:
+    """Exponential backoff for `attempt` (1-based) with deterministic jitter.
+
+    Pre-cap delay lies in ``[base, base * (1 + jitter_fraction)]`` where
+    ``base = backoff_base * 2**(attempt-1)``; the result is then capped at
+    ``max_backoff`` and never negative. The caller seeds `rng` per task
+    (``zlib.crc32(task_id)``) so delays are reproducible in tests.
+    """
+    base = max(0.0, float(config.backoff_base) * (2 ** (attempt - 1)))
+    jitter_fraction = max(0.0, float(config.jitter_fraction))
+    jittered = base * (1.0 + rng.random() * jitter_fraction) if jitter_fraction else base
+    return max(0.0, min(jittered, max(0.0, float(config.max_backoff))))
+
+
 def fetch_with_playwright(url: str, headers: dict, timeout: float = 30.0) -> str:
-    """Real browser fetch via Playwright (requires `playwright install chromium`)."""
+    """Real browser fetch via Playwright (requires `playwright install chromium`).
+
+    Guaranteed cleanup: `sync_playwright()` is owned by an `ExitStack` and
+    page/context/browser are each closed in a `finally` (individually
+    guarded so one failing close cannot leak or mask the others), on every
+    success and error path.
+    """
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+    page = context = browser = None
+    with contextlib.ExitStack() as stack:
+        playwright = stack.enter_context(sync_playwright())
         try:
+            browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(user_agent=headers.get("User-Agent", ""))
             page = context.new_page()
             page.goto(url, timeout=int(timeout * 1000), wait_until="domcontentloaded")
@@ -122,7 +157,12 @@ def fetch_with_playwright(url: str, headers: dict, timeout: float = 30.0) -> str
                 pass  # domcontentloaded content is enough for extraction
             return page.content()
         finally:
-            browser.close()
+            for resource in (page, context, browser):
+                if resource is not None:
+                    try:
+                        resource.close()
+                    except Exception:
+                        pass
 
 
 def default_fetcher(url: str, headers: dict, timeout: float = 30.0) -> str:
@@ -171,6 +211,11 @@ def run_task(
     """Run one task with exponential-backoff retries; never raises."""
     config = config or WorkerConfig()
     fetcher = fetcher or default_fetcher
+    # Re-clamp defensively in case a caller mutated the config after creation.
+    total_attempts = max(1, min(10, int(config.max_retries)))
+    # Deterministic per-task RNG: seeded by task_id so jittered delays are
+    # reproducible across runs/restarts for the same task.
+    rng = random.Random(zlib.crc32(str(task.task_id).encode("utf-8")))
     attempts = 0
     delays: list[float] = []
     headers_used: list[str] = []
@@ -178,7 +223,7 @@ def run_task(
     last_html: str | None = None
     started_at = _now()
 
-    for attempt in range(1, max(1, config.max_retries) + 1):
+    for attempt in range(1, total_attempts + 1):
         attempts = attempt
         ua = config.user_agent_for(_next_rotation_index())
         headers_used.append(ua)
@@ -200,11 +245,11 @@ def run_task(
                 "started_at": started_at,
                 "finished_at": _now(),
             }
-        except Exception as exc:  # retry with exponential backoff
+        except Exception as exc:  # retry with bounded exponential backoff + jitter
             last_error = exc
             last_html = getattr(exc, "html", getattr(fetcher, "last_html", None))
-            if attempt < config.max_retries:
-                delay = config.backoff_base * (2 ** (attempt - 1))
+            if attempt < total_attempts:
+                delay = _bounded_delay(config, attempt, rng)
                 delays.append(delay)
                 sleeper(delay)
 

@@ -43,7 +43,8 @@ without re-implementing scraping, retries, or duplicate protection.
 ## Deterministic rules
 
 - Same `job_id` + succeeded ⇒ stored result replayed, never re-scraped.
-- Retries: 3 attempts, backoff `0.5s · 2^(n-1)`, recorded in `delays`.
+- Retries: 3 attempts (clamped 1..10), backoff `0.5s · 2^(n-1)` with 20%
+  deterministic jitter (seeded by `task_id`) capped at 60s, recorded in `delays`.
 - Offline first: `file://`/local HTML runs with no network and no browser
   download; real Chromium needs `playwright install chromium` once.
 - All sample dates/logs in this repo are from **2026**.

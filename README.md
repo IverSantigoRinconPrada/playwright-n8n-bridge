@@ -36,7 +36,7 @@ flowchart LR
 
 | Feature | Description |
 |---|---|
-| Resilient browser worker | Exponential-backoff retries (3 attempts, `0.5s · 2^(n-1)`), bounded concurrency, deterministic User-Agent rotation |
+| Resilient browser worker | Exponential-backoff retries (3 attempts, `0.5s · 2^(n-1)`, jitter 20% seeded by `task_id`, capped at 60s), bounded concurrency, deterministic User-Agent rotation |
 | Deterministic extraction | Tables, forms, JSON-LD, links and title from HTML — stdlib parser, identical output offline or in-browser |
 | Failure evidence | On final failure: error JSON + captured page HTML saved under `evidence/` |
 | n8n webhook bridge | Stdlib HTTP server (`POST /webhooks/n8n`) returning clean JSON for the next node; `?async=1` enqueues only |

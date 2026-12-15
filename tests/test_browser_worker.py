@@ -31,7 +31,7 @@ def test_retry_exponential_backoff_then_success(sample_html, sleeper):
             raise RuntimeError("temporary 503")
         return sample_html
 
-    config = WorkerConfig(max_retries=3, backoff_base=0.5)
+    config = WorkerConfig(max_retries=3, backoff_base=0.5, jitter_fraction=0)
     task = BrowserTask(name="flaky", url="https://example.com/x", task_id="t2")
     result = run_task(task, config=config, fetcher=flaky, sleeper=fake_sleep)
     assert result["status"] == "succeeded"
@@ -47,7 +47,7 @@ def test_failure_captures_evidence(tmp_path, sleeper):
     def always_fail(url, headers, timeout):
         raise RuntimeError("connection refused 2026-02-14")
 
-    config = WorkerConfig(max_retries=2, backoff_base=0.01, evidence_dir=str(evidence))
+    config = WorkerConfig(max_retries=2, backoff_base=0.01, jitter_fraction=0, evidence_dir=str(evidence))
     task = BrowserTask(name="broken job", url="https://example.com/x", task_id="t3")
     result = run_task(task, config=config, fetcher=always_fail, sleeper=fake_sleep)
     assert result["status"] == "failed"
