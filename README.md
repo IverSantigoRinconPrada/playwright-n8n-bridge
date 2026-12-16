@@ -142,7 +142,7 @@ playwright-n8n-bridge/
 ├── workflows/              # 2 importable n8n workflow templates (JSON)
 ├── examples/               # sample_page.html (2026-02-14), payload, run_demo.py
 ├── SKILL.md                # Agent Skill instructions
-├── tests/                  # offline pytest suite (34 tests)
+├── tests/                  # offline pytest suite (35 tests)
 └── README.md
 ```
 
@@ -150,7 +150,7 @@ playwright-n8n-bridge/
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q      # 34 tests, fully offline
+python -m pytest -q      # 35 tests, fully offline
 n8n-bridge demo          # end-to-end offline demo
 ```
 
